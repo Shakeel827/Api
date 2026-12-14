@@ -1,5 +1,5 @@
 # api.py
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Path
 from fastapi.middleware.cors import CORSMiddleware
 import database  # your existing database.py
 
@@ -26,9 +26,9 @@ def root():
 
 # GET all jobs
 @app.get("/jobs")
-def get_jobs():
+def get_jobs(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)):
     try:
-        rows = database.get_all_jobs()
+        rows = database.get_all_jobs(limit=limit, offset=offset)
         jobs = [
             {
                 "id": row[0],
@@ -50,7 +50,7 @@ def get_jobs():
 @app.get("/jobs/{job_id}")
 def get_job(job_id: int):
     try:
-        job = next((j for j in database.get_all_jobs() if j[0] == job_id), None)
+        job = database.get_job_by_id(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         return {
@@ -72,21 +72,13 @@ def search_jobs(
     title: str = Query(None),
     company: str = Query(None),
     location: str = Query(None),
-    job_type: str = Query(None)
+    job_type: str = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0)
 ):
     try:
-        rows = database.get_all_jobs()
-        filtered = []
-        for row in rows:
-            if title and title.lower() not in row[1].lower():
-                continue
-            if company and company.lower() not in row[2].lower():
-                continue
-            if location and location.lower() not in (row[3] or "").lower():
-                continue
-            if job_type and job_type.lower() not in (row[4] or "").lower():
-                continue
-            filtered.append({
+        rows = database.search_jobs(title, company, location, job_type, limit, offset)
+        filtered = [
                 "id": row[0],
                 "title": row[1],
                 "company": row[2],
@@ -95,7 +87,8 @@ def search_jobs(
                 "description": row[5],
                 "application_link": row[6],
                 "created_at": row[7]
-            })
+            for row in rows
+        ]
         return {"jobs": filtered}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
