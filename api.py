@@ -1,5 +1,5 @@
 # api.py
-from fastapi import FastAPI, HTTPException, Query, Path
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 import database  # your existing database.py
 
@@ -43,8 +43,10 @@ def get_jobs(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)
             for row in rows
         ]
         return {"jobs": jobs}
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 # GET single job by ID
 @app.get("/jobs/{job_id}")
@@ -79,6 +81,7 @@ def search_jobs(
     try:
         rows = database.search_jobs(title, company, location, job_type, limit, offset)
         filtered = [
+            {
                 "id": row[0],
                 "title": row[1],
                 "company": row[2],
@@ -87,6 +90,7 @@ def search_jobs(
                 "description": row[5],
                 "application_link": row[6],
                 "created_at": row[7]
+            }
             for row in rows
         ]
         return {"jobs": filtered}
