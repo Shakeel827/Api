@@ -25,6 +25,7 @@ def init_db():
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at DESC)")
     conn.commit()
     conn.close()
 
@@ -67,21 +68,71 @@ def bulk_add_jobs_from_excel(file_path):
     conn.close()
 
 
-def get_all_jobs():
+def get_all_jobs(limit=100, offset=0):
     """
-    Fetch all jobs from the database, ordered by newest first.
-    Returns a list of tuples.
+    Fetch a bounded page of jobs, newest first.
     """
     conn = sqlite3.connect(DB_FILE)
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id, title, company, location, job_type, description, application_link, created_at
-        FROM jobs
-        ORDER BY created_at DESC
-    """)
-    rows = cursor.fetchall()
-    conn.close()
-    return rows
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, title, company, location, job_type, description, application_link, created_at
+            FROM jobs
+            ORDER BY created_at DESC
+            LIMIT ? OFFSET ?
+        """, (limit, offset))
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def get_job_by_id(job_id):
+    """Fetch one job without loading the full jobs table."""
+    conn = sqlite3.connect(DB_FILE)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, title, company, location, job_type, description, application_link, created_at
+            FROM jobs
+            WHERE id = ?
+            LIMIT 1
+        """, (job_id,))
+        return cursor.fetchone()
+    finally:
+        conn.close()
+
+
+def search_jobs(title=None, company=None, location=None, job_type=None, limit=100, offset=0):
+    """Filter and paginate jobs in SQLite instead of scanning all rows in Python."""
+    filters = {
+        "title": title,
+        "company": company,
+        "location": location,
+        "job_type": job_type,
+    }
+    conditions = []
+    parameters = []
+    for column, value in filters.items():
+        if value:
+            conditions.append(f"LOWER(COALESCE({column}, '')) LIKE ?")
+            parameters.append(f"%{value.strip().lower()}%")
+
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    parameters.extend([limit, offset])
+
+    conn = sqlite3.connect(DB_FILE)
+    try:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT id, title, company, location, job_type, description, application_link, created_at
+            FROM jobs
+            {where_clause}
+            ORDER BY created_at DESC
+            LIMIT ? OFFSET ?
+        """, parameters)
+        return cursor.fetchall()
+    finally:
+        conn.close()
 
 
 def update_job(job_id, title=None, company=None, location=None, job_type=None, description=None, application_link=None):
